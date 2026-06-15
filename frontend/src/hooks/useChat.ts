@@ -7,6 +7,18 @@ import {
 import { useSession } from '@/hooks/useSession';
 import type { ChatStatus, Message } from '@/types/chat';
 
+// crypto.randomUUID() requires a secure context (HTTPS/localhost).
+// Fall back to a Math.random-based UUID v4 for HTTP deployments (e.g. S3).
+function generateId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
 export function useChat(): {
   messages: Message[];
   chatStatus: ChatStatus;
@@ -42,7 +54,7 @@ export function useChat(): {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function sendMessage(text: string): Promise<void> {
-    const optimisticId = crypto.randomUUID();
+    const optimisticId = generateId();
     const optimisticMsg: Message = {
       id: optimisticId,
       sender: 'user',
@@ -61,7 +73,7 @@ export function useChat(): {
       setSessionId(response.sessionId);
 
       const aiMessage: Message = {
-        id: crypto.randomUUID(),
+        id: generateId(),
         sender: 'ai',
         text: response.reply,
         timestamp: new Date().toISOString(),

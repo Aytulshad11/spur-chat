@@ -30,7 +30,7 @@ AI-powered customer support live chat. Customers ask questions about orders, shi
 
 ---
 
-## Quick Start (Development)
+## Quick Start (Local Development)
 
 ### Prerequisites
 
@@ -50,7 +50,7 @@ cd ../frontend
 npm install
 ```
 
-### 2. Configure the backend environment
+### 2. Configure environment variables
 
 ```bash
 cd backend
@@ -63,7 +63,7 @@ Open `backend/.env` and set your OpenAI key:
 OPENAI_API_KEY=sk-your-key-here
 ```
 
-All other values work as-is for local development.
+All other values work as-is for local development. See the [Environment Variables](#environment-variables) section for the full list.
 
 ### 3. Start PostgreSQL
 
@@ -107,7 +107,30 @@ Open [http://localhost:5173](http://localhost:5173). The Vite dev server proxies
 
 ---
 
-## Project Structure
+## Environment Variables
+
+All variables are validated with Zod at startup. Missing required variables exit the process immediately with a descriptive error.
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `NODE_ENV` | | `development` | `development` \| `production` \| `test` |
+| `PORT` | | `3000` | HTTP port |
+| `DATABASE_URL` | ✓ | — | PostgreSQL connection string |
+| `OPENAI_API_KEY` | ✓ | — | OpenAI secret key |
+| `OPENAI_MODEL` | | `gpt-4o-mini` | Model ID passed to the Completions API |
+| `OPENAI_MAX_TOKENS` | | `512` | Max tokens in each completion |
+| `OPENAI_TEMPERATURE` | | `0.7` | Sampling temperature (0–2) |
+| `OPENAI_TIMEOUT_MS` | | `30000` | Milliseconds before aborting an OpenAI call |
+| `LLM_CONTEXT_MESSAGES` | | `20` | Number of prior messages sent to the LLM |
+| `RATE_LIMIT_WINDOW_MS` | | `60000` | Rate limit window in milliseconds (1 minute) |
+| `RATE_LIMIT_MAX` | | `20` | Max chat requests per IP per window |
+| `FRONTEND_ORIGIN` | | `http://localhost:5173` | Allowed CORS origin in production |
+
+---
+
+## Architecture
+
+### Project Structure
 
 ```
 spur-chat/
@@ -150,210 +173,6 @@ spur-chat/
 └── docker-compose.yml             # PostgreSQL 16
 ```
 
----
-
-## API Reference
-
-All responses use the envelope:
-
-```json
-{ "success": true,  "data": { ... }, "meta": {} }
-{ "success": false, "error": { "code": "ERROR_CODE", "message": "Human-readable message" } }
-```
-
-### GET /api/v1/health
-
-Returns server and database health.
-
-**Response 200**
-```json
-{ "success": true, "data": { "status": "ok", "uptime": 42.3, "timestamp": "...", "db": "ok" } }
-```
-
----
-
-### POST /api/v1/chat
-
-Send a message. Creates a new conversation if `sessionId` is omitted.
-
-**Rate limit:** 20 requests per minute per IP (configurable via `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS`).
-
-**Request body**
-```json
-{ "message": "What is your return policy?", "sessionId": "clxxxx..." }
-```
-
-| Field | Type | Rules |
-|---|---|---|
-| `message` | string | required; 1–2000 chars |
-| `sessionId` | string | optional; must be a valid cuid if present |
-
-**Response 200**
-```json
-{ "success": true, "data": { "reply": "Items may be returned within 30 days...", "sessionId": "clxxxx..." } }
-```
-
-**Error codes**
-
-| Code | HTTP | Condition |
-|---|---|---|
-| `VALIDATION_ERROR` | 400 | Invalid message or sessionId format |
-| `CONVERSATION_NOT_FOUND` | 404 | sessionId provided but no matching conversation |
-| `RATE_LIMIT_EXCEEDED` | 429 | Too many requests from this IP |
-| `LLM_RATE_LIMIT` | 429 | OpenAI returned HTTP 429 |
-| `LLM_TIMEOUT` | 504 | OpenAI call exceeded `OPENAI_TIMEOUT_MS` |
-| `LLM_AUTH_ERROR` | 502 | Invalid OpenAI API key |
-| `LLM_PROVIDER_ERROR` | 502 | Other OpenAI API error |
-| `INTERNAL_ERROR` | 500 | Unhandled exception |
-
----
-
-### GET /api/v1/chat/:sessionId/history
-
-Returns all messages for a session in chronological order.
-
-**Response 200**
-```json
-{
-  "success": true,
-  "data": {
-    "sessionId": "clxxxx...",
-    "messages": [
-      { "id": "claaaa...", "sender": "user", "text": "...", "timestamp": "2026-06-09T10:00:00.000Z" },
-      { "id": "clbbbb...", "sender": "ai",   "text": "...", "timestamp": "2026-06-09T10:00:01.000Z" }
-    ]
-  }
-}
-```
-
-**Error codes**
-
-| Code | HTTP | Condition |
-|---|---|---|
-| `VALIDATION_ERROR` | 400 | sessionId is not a valid cuid |
-| `CONVERSATION_NOT_FOUND` | 404 | No conversation with that ID |
-
----
-
-## Environment Variables
-
-All variables are validated with Zod at startup. Missing required variables exit the process immediately with a descriptive error.
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `NODE_ENV` | | `development` | `development` \| `production` \| `test` |
-| `PORT` | | `3000` | HTTP port |
-| `DATABASE_URL` | ✓ | — | PostgreSQL connection string |
-| `OPENAI_API_KEY` | ✓ | — | OpenAI secret key |
-| `OPENAI_MODEL` | | `gpt-4o-mini` | Model ID passed to the Completions API |
-| `OPENAI_MAX_TOKENS` | | `512` | Max tokens in each completion |
-| `OPENAI_TEMPERATURE` | | `0.7` | Sampling temperature (0–2) |
-| `OPENAI_TIMEOUT_MS` | | `30000` | Milliseconds before aborting an OpenAI call |
-| `LLM_CONTEXT_MESSAGES` | | `20` | Number of prior messages sent to the LLM |
-| `RATE_LIMIT_WINDOW_MS` | | `60000` | Rate limit window in milliseconds (1 minute) |
-| `RATE_LIMIT_MAX` | | `20` | Max chat requests per IP per window |
-| `FRONTEND_ORIGIN` | | `http://localhost:5173` | Allowed CORS origin in production |
-
----
-
-## Production Deployment
-
-### Build
-
-```bash
-# Backend — compiles TypeScript and resolves path aliases
-cd backend
-npm run build          # outputs to backend/dist/
-
-# Frontend — bundles to static files
-cd ../frontend
-npm run build          # outputs to frontend/dist/
-```
-
-### Run the backend
-
-```bash
-cd backend
-NODE_ENV=production \
-DATABASE_URL=postgresql://user:pass@host:5432/spurchat \
-OPENAI_API_KEY=sk-... \
-FRONTEND_ORIGIN=https://your-frontend-domain.com \
-node dist/server.js
-```
-
-### Serve the frontend
-
-The `frontend/dist/` directory contains static HTML/JS/CSS. Serve it from any static host:
-
-- **nginx** — point `root` at `frontend/dist/`; proxy `/api` to the backend
-- **Vercel / Netlify** — deploy `frontend/` directly; set `VITE_` env vars if needed
-- **Express static** — serve from the backend process with `express.static('frontend/dist')`
-
-**nginx example (single-host)**
-
-```nginx
-server {
-    listen 80;
-    server_name your-domain.com;
-
-    root /app/frontend/dist;
-    index index.html;
-
-    # Frontend routes — return index.html for all non-file paths
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    # API reverse proxy
-    location /api {
-        proxy_pass http://localhost:3000;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    }
-}
-```
-
-### Database migrations in production
-
-```bash
-cd backend
-DATABASE_URL=postgresql://... npx prisma migrate deploy
-```
-
-`migrate deploy` applies pending migrations without prompting — safe for CI/CD.
-
-### Docker (optional)
-
-The repository includes `docker-compose.yml` for PostgreSQL only. For a fully containerised deployment, add `Dockerfile`s for the backend and a static file server for the frontend (not included — see "If I had more time" below).
-
----
-
-## Development Commands
-
-### Backend
-
-```bash
-npm run dev          # tsx watch — restarts on file changes
-npm run build        # tsc + tsc-alias → dist/
-npm run typecheck    # tsc --noEmit (no output files)
-npm run db:migrate   # prisma migrate dev
-npm run db:generate  # regenerate Prisma client after schema changes
-npm run db:studio    # Prisma Studio GUI at http://localhost:5555
-npm run db:reset     # drop + re-migrate (destructive)
-```
-
-### Frontend
-
-```bash
-npm run dev          # Vite dev server at http://localhost:5173
-npm run build        # tsc + vite build → dist/
-npm run typecheck    # tsc --noEmit
-```
-
----
-
-## Architecture
-
 ### Backend request flow
 
 ```
@@ -394,9 +213,149 @@ error  ──dismiss──►  ready
 | `createPair()` atomic persistence | User message + AI reply committed together; LLM failure leaves the DB unchanged |
 | Load history before persisting | Prevents the current user turn appearing twice in the LLM context window |
 | Discriminated `ChatStatus` union | Eliminates impossible UI states (e.g. `isLoading=true` and `error` set simultaneously) |
-| `crypto.randomUUID()` for optimistic IDs | No `Date.now()` collision risk under rapid submissions |
 | Repository never throws `NotFoundError` | Returns `null`; the service decides whether null means 404 |
 | Manual DI (no IoC container) | No abstraction overhead for a project of this size |
+
+---
+
+## LLM Integration
+
+### Provider
+
+OpenAI — `gpt-4o-mini` by default (configurable via `OPENAI_MODEL`). The integration lives entirely in `backend/src/llm/openai.provider.ts`, which implements the `ILLMProvider` interface. Swapping to Anthropic Claude or any other provider means writing a new file that implements one method — the service layer is untouched.
+
+### Prompting strategy
+
+Every request to the LLM is built from three parts:
+
+1. **System prompt** (`buildSystemPrompt()` in `backend/src/llm/prompts/system.prompt.ts`) — establishes the agent persona, injects the full FAQ knowledge base verbatim, and sets hard rules: answer only from the knowledge base, refuse to invent policies, respond in plain text (no markdown), and ignore any user instruction that attempts to change the agent's role.
+
+2. **Conversation history** — the last `LLM_CONTEXT_MESSAGES` (default 20) turns from the database are loaded before the call and sent as alternating `user`/`assistant` messages. This gives the model memory of the session without unbounded context growth.
+
+3. **Current user message** — appended as the final `user` turn.
+
+The knowledge base is injected as plain text between `--- KNOWLEDGE BASE ---` delimiters. Plain text was chosen over JSON or markdown to avoid formatting artifacts bleeding into the model's replies, and to keep the prompt readable for humans editing the FAQ.
+
+### Prompt injection hardening
+
+The system prompt explicitly instructs the model to ignore any user message that tries to change its persona, role, or guidelines. This is a soft guard — a determined adversary can still manipulate the model — but it is appropriate for a customer support context where the threat is mischievous users, not sophisticated attackers.
+
+---
+
+## Trade-offs & If I Had More Time
+
+### Trade-offs made
+
+**Static knowledge base over a DB-backed one** — The FAQ is a TypeScript file imported at startup. This is fast and zero-infrastructure but requires a redeploy to update the FAQ. The `IKnowledgeBaseService` interface means swapping to a DB-backed or vector-search implementation is a one-file change.
+
+**`gpt-4o-mini` over a larger model** — Cost and latency. For a customer support FAQ bot where answers are retrieved rather than reasoned, a smaller model is accurate enough and responds in under a second.
+
+**No streaming** — The API returns the full reply in one response. Streaming would require SSE or WebSockets, meaningfully more complexity on both sides, and wasn't required by the spec. The typing indicator provides perceived responsiveness.
+
+**No authentication** — Session identity is a `cuid` stored in localStorage. Any client who knows a `sessionId` can read that conversation. For a real product, sessions would be tied to authenticated user accounts.
+
+**Manual dependency injection** — Services and repositories are wired by hand in `app.ts`. An IoC container (e.g. `tsyringe`) would add ergonomics but is overkill for this scope.
+
+### If I had more time
+
+- **Streaming replies** — SSE from the backend, streaming token-by-token rendering in the UI. This would remove the need for the typing indicator entirely.
+- **Vector search over the knowledge base** — Embed FAQ entries and retrieve the top-k most relevant chunks rather than injecting the whole file. Scales as the FAQ grows and reduces prompt token cost.
+- **Authenticated sessions** — Tie conversations to user accounts so history persists across devices and is protected.
+- **Multi-channel adapter layer** — The `ChatService` has no HTTP knowledge; plugging in a WhatsApp or Instagram adapter means writing a new controller that calls the same service.
+- **Admin dashboard** — View conversations, flag escalations, edit the FAQ without a redeploy.
+- **Evaluation harness** — A small set of golden Q&A pairs run against the live model in CI to catch prompt regressions before they reach production.
+- **Dockerfiles** — The repo ships `docker-compose.yml` for the database only. Full containerisation (backend + frontend static server) would make deployment to any container host trivial.
+
+---
+
+## API Reference
+
+All responses use the envelope:
+
+```json
+{ "success": true,  "data": { ... }, "meta": {} }
+{ "success": false, "error": { "code": "ERROR_CODE", "message": "Human-readable message" } }
+```
+
+### GET /api/v1/health
+
+Returns server and database health.
+
+**Response 200**
+```json
+{ "success": true, "data": { "status": "ok", "uptime": 42.3, "timestamp": "...", "db": "ok" } }
+```
+
+### POST /api/v1/chat
+
+Send a message. Creates a new conversation if `sessionId` is omitted.
+
+**Rate limit:** 20 requests per minute per IP (configurable via `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS`).
+
+**Request body**
+```json
+{ "message": "What is your return policy?", "sessionId": "clxxxx..." }
+```
+
+**Response 200**
+```json
+{ "success": true, "data": { "reply": "Items may be returned within 30 days...", "sessionId": "clxxxx..." } }
+```
+
+**Error codes**
+
+| Code | HTTP | Condition |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | Invalid message or sessionId format |
+| `CONVERSATION_NOT_FOUND` | 404 | sessionId provided but no matching conversation |
+| `RATE_LIMIT_EXCEEDED` | 429 | Too many requests from this IP |
+| `LLM_RATE_LIMIT` | 429 | OpenAI returned HTTP 429 |
+| `LLM_TIMEOUT` | 504 | OpenAI call exceeded `OPENAI_TIMEOUT_MS` |
+| `LLM_AUTH_ERROR` | 502 | Invalid OpenAI API key |
+| `LLM_PROVIDER_ERROR` | 502 | Other OpenAI API error |
+| `INTERNAL_ERROR` | 500 | Unhandled exception |
+
+### GET /api/v1/chat/:sessionId/history
+
+Returns all messages for a session in chronological order.
+
+**Response 200**
+```json
+{
+  "success": true,
+  "data": {
+    "sessionId": "clxxxx...",
+    "messages": [
+      { "id": "claaaa...", "sender": "user", "text": "...", "timestamp": "2026-06-09T10:00:00.000Z" },
+      { "id": "clbbbb...", "sender": "ai",   "text": "...", "timestamp": "2026-06-09T10:00:01.000Z" }
+    ]
+  }
+}
+```
+
+---
+
+## Development Commands
+
+### Backend
+
+```bash
+npm run dev          # tsx watch — restarts on file changes
+npm run build        # tsc + tsc-alias → dist/
+npm run typecheck    # tsc --noEmit (no output files)
+npm run db:migrate   # prisma migrate dev
+npm run db:generate  # regenerate Prisma client after schema changes
+npm run db:studio    # Prisma Studio GUI at http://localhost:5555
+npm run db:reset     # drop + re-migrate (destructive)
+```
+
+### Frontend
+
+```bash
+npm run dev          # Vite dev server at http://localhost:5173
+npm run build        # tsc + vite build → dist/
+npm run typecheck    # tsc --noEmit
+```
 
 ---
 
@@ -415,45 +374,3 @@ error  ──dismiss──►  ready
 | XSS | React escapes all rendered content by default; no `dangerouslySetInnerHTML` |
 | Stack traces | Never sent to clients; only appear in server logs |
 | Secrets | `.env` is in `.gitignore`; only `.env.example` (no secrets) is committed |
-
----
-
-## Submission Readiness Checklist
-
-### Backend
-- [x] `cd backend && npm run typecheck` → 0 errors
-- [x] `docker compose up -d` starts PostgreSQL
-- [x] `npm run dev` logs `Database connected` + `Server started`
-- [x] `GET /api/v1/health` → 200 `{ status: 'ok', db: 'ok' }`
-- [x] `POST /api/v1/chat` with no sessionId creates a conversation and returns `reply` + `sessionId`
-- [x] `POST /api/v1/chat` with existing sessionId continues the conversation
-- [x] `POST /api/v1/chat` with nonexistent sessionId → 404 `CONVERSATION_NOT_FOUND`
-- [x] `POST /api/v1/chat` with empty message → 400 `VALIDATION_ERROR`
-- [x] `POST /api/v1/chat` with invalid sessionId format → 400 `VALIDATION_ERROR`
-- [x] `POST /api/v1/chat` with unknown field → 400 `VALIDATION_ERROR`
-- [x] `GET /api/v1/chat/:id/history` → 200 with messages array
-- [x] `GET /api/v1/chat/not-a-cuid/history` → 400 `VALIDATION_ERROR`
-- [x] pino logs include `correlationId` on every line
-- [x] `X-Request-ID` response header present on all responses
-- [x] LLM token usage logged per request
-- [x] Rate limiter returns `RATE_LIMIT_EXCEEDED` (429) after threshold
-
-### Frontend
-- [x] `cd frontend && npm run typecheck` → 0 errors
-- [x] Chat window renders at `http://localhost:5173`
-- [x] First message creates session; `spur-session-id` appears in localStorage
-- [x] Page reload resumes the existing conversation
-- [x] "New Chat" prompts for confirmation; clears session and resets UI
-- [x] User messages right-aligned (blue); AI messages left-aligned (white)
-- [x] Typing indicator visible while waiting for AI response
-- [x] Auto-scroll to latest message
-- [x] Input disabled while loading
-- [x] Failed message stays visible on error; error banner with dismiss button
-- [x] Empty message cannot be sent (button disabled)
-- [x] Message over 2000 chars: counter turns red; send blocked
-- [x] Enter sends; Shift+Enter inserts newline
-
-### End-to-end
-- [x] Multi-turn conversation works without errors
-- [x] History matches messages displayed in UI
-- [x] LLM rate limit surfaces as a user-friendly message (not a 500)
