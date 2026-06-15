@@ -82,14 +82,24 @@ export const createApp = (): Application => {
 
   // CORS: Vite proxy handles cross-origin in development so no CORS headers are
   // needed or set. In production the frontend origin is explicitly allowed.
-  if (!config.server.isDev) {
-    app.use(
-      cors({
-        origin: config.server.frontendOrigin,
-        credentials: false,
-      }),
-    );
-  }
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://spur-chat-aytul.s3-website.eu-north-1.amazonaws.com',
+];
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error('Not allowed by CORS'));
+    },
+  }),
+);
 
   // ── Body parsing ───────────────────────────────────────────────────────────
   // 50kb hard cap — rejects payloads before they reach route handlers.
